@@ -158,6 +158,14 @@
   .nav .spacer{flex:1}
   .send-error{display:none;color:var(--err);font-size:14px;padding:0 36px 16px;background:#FBFCFD}
   .send-error.show{display:block}
+  .send-error .fallback{margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+  .send-error .fallback p{margin:0 0 10px}
+  .send-error .fallback-btns{display:flex;flex-wrap:wrap;gap:10px}
+  .send-error .fallback-btns .btn{padding:9px 16px;font-size:14px}
+  .send-error .btn-outline{background:#fff;color:var(--blue);border:1px solid var(--blue)}
+  .send-error .btn-outline:hover{background:var(--sky-50)}
+  .send-error .fallback-note{margin:10px 0 0;font-size:13px;color:var(--muted)}
+  .send-error .fallback-note:empty{display:none}
 
   /* Thanks */
   .thanks{text-align:center;padding:52px 36px 46px}
@@ -514,7 +522,16 @@
     <p style="font-size:14px">Ha kérdése van, írjon nekünk a <a href="https://beszerzes.hu" target="_blank" rel="noopener">beszerzes.hu</a> oldalon található elérhetőségen. Ezt az ablakot most már bezárhatja.</p>
   </section>
 
-  <div class="send-error" id="sendError" role="alert">A beküldés nem sikerült. Kérjük, ellenőrizze az internetkapcsolatot, majd próbálja újra. A válaszai nem vesztek el.</div>
+  <div class="send-error" id="sendError" role="alert">A beküldés nem sikerült. Kérjük, ellenőrizze az internetkapcsolatot, majd próbálja újra. A válaszai nem vesztek el.
+    <div class="fallback">
+      <p>Ha az újrapróbálás sem segít (például a céges hálózat letiltja a beküldést), küldje el válaszait e-mailben.</p>
+      <div class="fallback-btns">
+        <button type="button" class="btn btn-primary" id="mailBtn">Küldés e-mailben <span aria-hidden="true">✉</span></button>
+        <button type="button" class="btn btn-outline" id="copyBtn">Válaszok másolása</button>
+      </div>
+      <p class="fallback-note" id="fallbackNote" aria-live="polite"></p>
+    </div>
+  </div>
   <div class="nav" id="nav">
     <button type="button" class="btn btn-ghost" id="prevBtn">‹ Vissza</button>
     <span class="spacer"></span>
@@ -538,6 +555,7 @@
    ============================================================ */
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbymmh6Bzh8h5199oF5ew55N-eAVVe6z5KHcnLn3qRiq8OXvwTj-s9Y0dXNLqh2WMrZ2/exec";
 const SURVEY_ID  = "mi-beszerzes-nyilt-igenyfelmero";
+const FALLBACK_EMAIL = "iroda@beszerzes.hu";   // ide megy a tartalék, e-mailes beküldés
 
 /* A VÁLASZTHATÓ KÉPZÉSEK – új időpontnál csak ezt a listát kell átírni.
    Ha a link végén ?kepzes=2 áll, a 2. képzés előre ki lesz választva. */
@@ -813,6 +831,44 @@ if(fs.dataset.grid){
       nextBtn.innerHTML = 'Újrapróbálás <span aria-hidden="true">↻</span>';
     }
   }
+
+  /* --- Tartalék: beküldés e-mailben (ha a Google-cím a hálózatból nem érhető el) --- */
+  function answersText(){
+    const p = collect();
+    return Object.entries(p)
+      .filter(([k,v])=>v!=='' && v!==null && v!==undefined)
+      .map(([k,v])=>`${k}: ${v}`).join('\n');
+  }
+  const fallbackNote = document.getElementById('fallbackNote');
+  async function copyAnswers(text){
+    try{ await navigator.clipboard.writeText(text); return true; }
+    catch(e){
+      try{
+        const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly','');
+        ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta); ta.select();
+        const ok = document.execCommand('copy'); ta.remove(); return ok;
+      }catch(e2){ return false; }
+    }
+  }
+  document.getElementById('mailBtn').addEventListener('click', async ()=>{
+    const text = answersText();
+    const nev = (form.querySelector('[data-key="02 Név"] input')||{}).value || '';
+    const subject = 'Igényfelmérő – MI a beszerzésben' + (nev.trim() ? ' – ' + nev.trim() : '');
+    const copied = await copyAnswers(text);
+    const intro = 'Az online beküldés nem sikerült, ezért e-mailben küldöm a válaszaimat.\n\n';
+    /* Egyes levelezők a nagyon hosszú mailto-linket levágják: ezért a válaszokat a vágólapra is kitesszük */
+    const body = intro + text;
+    location.href = 'mailto:' + FALLBACK_EMAIL + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+    fallbackNote.textContent = copied
+      ? 'Megnyílt a levelezőprogramja, és a válaszait a vágólapra is kimásoltuk. Ha a levélből hiányzik valami, illessze be (Ctrl+V), majd kattintson a Küldés gombra. Címzett: ' + FALLBACK_EMAIL
+      : 'Megnyílt a levelezőprogramja. Kattintson a Küldés gombra. Ha nem nyílt meg, a „Válaszok másolása” gombbal másolja ki a válaszokat, és küldje el őket a(z) ' + FALLBACK_EMAIL + ' címre.';
+  });
+  document.getElementById('copyBtn').addEventListener('click', async ()=>{
+    const ok = await copyAnswers(answersText());
+    fallbackNote.textContent = ok
+      ? 'A válaszait kimásoltuk. Illessze be (Ctrl+V) egy e-mailbe, és küldje el a(z) ' + FALLBACK_EMAIL + ' címre.'
+      : 'A másolás nem sikerült ebben a böngészőben. Kérjük, használja a „Küldés e-mailben” gombot.';
+  });
 
   /* --- Indítás --- */
   form.addEventListener('submit', e=>e.preventDefault());
